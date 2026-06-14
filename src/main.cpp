@@ -1,60 +1,69 @@
 #include <Arduino.h>
 #include <Pin.h>
+#include <TimerOne.h>
 
-// Declare variables for storing time data
-byte second, minute, hour, dayOfWeek, dayOfMonth, month, year;
 
-// Convert normal decimal numbers to binary coded decimal
-byte decToBcd(byte val)
+
+// Interrupt Routine)
+volatile bool checkTimeFlag = false;
+void timerIsr()
 {
-  return ((val / 10 * 16) + (val % 10));
+  checkTimeFlag = true; // ชูธงขึ้นมาว่าครบ 1 วินาทีแล้วนะ
 }
 
-// Convert binary coded decimal to normal decimal numbers
-byte bcdToDec(byte val)
+struct DateTime
 {
-  return ((val / 16 * 10) + (val % 16));
-}
+  byte second ;
+  byte minute ;
+  byte hour ;
+  byte dayOfWeek ;
+  byte dayOfMonth ;
+  byte month ;
+  byte year ;
+};
+
+//calculation bit
+byte decToBcd(byte val) { return ((val / 10 * 16) + (val % 10));}
+byte bcdToDec(byte val){return ((val / 16 * 10) + (val % 16));}
 
 // date and time from the DS1307 + OLED
 void getDateDs1307()
 {
-  // Reset the register pointer
+
+  DateTime now;
   Wire.beginTransmission(DS1307_I2C_ADDRESS);
   Wire.write(0);
   Wire.endTransmission();
 
-  Wire.requestFrom(DS1307_I2C_ADDRESS, 7);
+ 
+  if (Wire.requestFrom(DS1307_I2C_ADDRESS, 7)== 7){
+  now.second      = bcdToDec(Wire.read() & 0x7F);
+  now.minute      = bcdToDec(Wire.read());
+  now.hour        = bcdToDec(Wire.read() & 0x3F);
+  now.dayOfWeek   = bcdToDec(Wire.read());
+  now.dayOfMonth  = bcdToDec(Wire.read());
+  now.month       = bcdToDec(Wire.read());
+  now.year        = bcdToDec(Wire.read());
+  }
+  else{ Serial.print("Error: Failed to read RTC data!");}
 
-  // Read the data
-  second = bcdToDec(Wire.read() & 0x7F);
-  minute = bcdToDec(Wire.read());
-  hour = bcdToDec(Wire.read() & 0x3F);
-  dayOfWeek = bcdToDec(Wire.read());
-  dayOfMonth = bcdToDec(Wire.read());
-  month = bcdToDec(Wire.read());
-  year = bcdToDec(Wire.read());
 
   // Print the time 
-  OLED.clearDisplay();             // ลบภาพในหน้าจอทั้งหมด
-  OLED.setTextColor(WHITE, BLACK); // กำหนดข้อความสีขาว ฉากหลังสีดำ
-  OLED.setCursor(30, 30);          // กำหนดตำแหน่ง x,y ที่จะแสดงผล
-  OLED.setTextSize(1);             // กำหนดขนาดตัวอักษร
-  OLED.print(hour, DEC);           // ชั่วโมง
-  OLED.print(":");
-  OLED.print(minute, DEC);         // นาที
-  OLED.print(":");
-  OLED.print(second, DEC);         // วินาที
+  OLED.clearDisplay();             // Clear
+  OLED.setTextColor(WHITE, BLACK); // White text/ black bg
+ 
+  OLED.setCursor(30, 30);             // Position X, Y
+  OLED.setTextSize(1);                // Size
+  char DateString[10];
+  sprintf(DateString, "%02u/%02u/%04u \0", now.dayOfMonth, now.month, 2000 + now.year);
+  OLED.print(DateString);         
 
-  //Print the time กฟะำ
-  OLED.setTextColor(WHITE, BLACK); // กำหนดข้อความสีขาว ฉากหลังสีดำ
-  OLED.setCursor(30, 40);          // กำหนดตำแหน่ง x,y ที่จะแสดงผล
-  OLED.setTextSize(1);             // กำหนดขนาดตัวอักษร
-  OLED.print(dayOfMonth, DEC);           // ชั่วโมง
-  OLED.print("/");
-  OLED.print(month, DEC);         // นาที
-  OLED.print("/");
-  OLED.print(year, DEC);         // วินาที  
+  OLED.setCursor(30, 40);             // Position X, Y
+  OLED.setTextSize(1);                 // Size  
+  char TimeString[10];
+  sprintf(TimeString, "%02u:%02u:%02u \0", now.hour, now.minute, now.second);
+  OLED.print(TimeString);         
+  
 }
 
 void setup()
@@ -71,13 +80,21 @@ void setup()
     Serial.println("OLED Start Working !!!");
   }
 
+// --- สิ่งที่ต้องเพิ่มสำหรับ Timer1 ---
+  Timer1.initialize(1000000);         // Time fig 1,000,000 Us (= 1 Sec)
+  Timer1.attachInterrupt(timerIsr);   // Time ISR
+
+
 }
 
 void loop()
 {
-  getDateDs1307(); // Get the time data from the RTC and print it
-
-
-  OLED.display();  // สั่งให้จอแสดงผล
-  delay(1000);
+// Check Timer1 
+  if (checkTimeFlag == true)
+  {
+    getDateDs1307();      // RTC data Time & Date
+    OLED.display();       // Show OLED
+    
+    checkTimeFlag = false;
+  }
 }
